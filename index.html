@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Blackjack 3D</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Segoe UI", Tahoma, sans-serif;
+    background: radial-gradient(ellipse at 50% 30%, #1b3a2a 0%, #0d1f16 55%, #060d09 100%);
+    color: #fff;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px;
+  }
+  h1 {
+    letter-spacing: 6px;
+    font-size: 1.4rem;
+    margin: 4px 0 2px;
+    color: #e8c96a;
+    text-shadow: 0 0 18px rgba(232,201,106,.45), 0 2px 4px #000;
+  }
+
+  /* ---------- 3D scéna ---------- */
+  .stage-wrap {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+  }
+  .stage {
+    width: 980px;
+    flex: 0 0 auto;
+    perspective: 1400px;
+    perspective-origin: 50% 20%;
+    transform-origin: top center;
+    margin-top: 6px;
+  }
+  .scene {
+    position: relative;
+    width: 980px;
+    height: 620px;
+    margin: 0 auto;
+    transform-style: preserve-3d;
+    transform: rotateX(52deg) translateY(30px);
+  }
+  .table {
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+  }
+  /* dřevěný lem */
+  .rim {
+    position: absolute;
+    left: 50%; top: 50%;
+    width: 980px; height: 560px;
+    transform: translate(-50%,-50%);
+    border-radius: 280px / 280px;
+    background:
+      radial-gradient(ellipse at 50% 40%, rgba(255,255,255,.10), transparent 60%),
+      linear-gradient(160deg, #6b4a2b, #3f2a16 45%, #2a1a0d 75%, #4a3220);
+    box-shadow:
+      0 30px 60px rgba(0,0,0,.75),
+      inset 0 4px 10px rgba(255,255,255,.25),
+      inset 0 -8px 18px rgba(0,0,0,.6);
+  }
+  /* plátno (felt) */
+  .felt {
+    position: absolute;
+    left: 50%; top: 50%;
+    width: 900px; height: 480px;
+    transform: translate(-50%,-50%);
+    border-radius: 240px / 240px;
+    background:
+      radial-gradient(ellipse at 50% 30%, rgba(255,255,255,.10), transparent 55%),
+      radial-gradient(ellipse at center, #1f7a4d 0%, #175f3b 60%, #10402a 100%);
+    box-shadow: inset 0 0 60px rgba(0,0,0,.55);
+    transform-style: preserve-3d;
+  }
+  /* vytisknuté linky a texty na plátně */
+  .arc {
+    position: absolute;
+    left: 50%; top: 50%;
+    width: 830px; height: 420px;
+    transform: translate(-50%,-50%);
+    border-radius: 210px / 210px;
+    border: 2px solid rgba(255,255,255,.35);
+    border-top-color: rgba(255,255,255,.15);
+    pointer-events: none;
+  }
+  .print {
+    position: absolute;
+    left: 50%; top: 50%;
+    transform: translate(-50%,-50%);
+    text-align: center;
+    pointer-events: none;
+    user-select: none;
+  }
+  .print .big {
+    font-size: 2.1rem;
+    font-weight: 800;
+    letter-spacing: 10px;
+    color: rgba(255,255,255,.55);
+    text-shadow: 0 2px 3px rgba(0,0,0,.5);
+  }
+  .print .small {
+    margin-top: 6px;
+    font-size: .82rem;
+    letter-spacing: 2px;
+    color: rgba(255,255,255,.42);
+  }
+  /* verze tisknutá na plátně – centrovaná vpravo, pod botou */
+  .version {
+    position: absolute;
+    left: 75%; top: 284px;
+    transform: translateX(-50%);
+    font-size: .7rem;
+    letter-spacing: 2px;
+    color: rgba(255,255,255,.38);
+    user-select: none;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  /* ---------- zóny karet ---------- */
+  .zone {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    transform-style: preserve-3d;
+  }
+  .zone.dealer { top: 42px; }
+  .zone.player { bottom: 66px; }
+  .zone-label {
+    font-size: .8rem;
+    letter-spacing: 4px;
+    color: rgba(255,255,255,.45);
+    font-weight: 700;
+    user-select: none;
+  }
+  .cards {
+    display: flex;
+    gap: 8px;
+    min-height: 94px;
+    align-items: flex-start;
+    transform-style: preserve-3d;
+  }
+
+  /* ---------- 3D karty ---------- */
+  .card3d {
+    width: 64px; height: 94px;
+    transform-style: preserve-3d;
+    animation: dealIn .35s ease;
+    transition: transform .25s ease;
+  }
+  /* zvednutí nad stůl před otočením, aby karta při flipu neprořípla plátnem.
+     !important, protože rule .dealing.settled (stejnorodost, dříve v pořadí)
+     by transform translateZ(46px) přepsala a karta by se točila na stole. */
+  .card3d.lift {
+    transform: translateZ(46px) !important;
+    transition: transform .25s ease;
+  }
+  @keyframes dealIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+  /* karta letící z krupiérovy boty na místo – směr dopočítá JS.
+     Rotace se sletí už na ~65 %, poslední fáze je čistý dosedací let
+     přesně do slotu v ruce (bez natočení). */
+  @keyframes dealFrom {
+    /* translate je NEJPRVE (mimo scale/rotate), jinak scale(.55) zkrátí
+       letový vektor a karta by startovala vedle boty, ne na ní */
+    0%   { transform: translate(var(--dx, 0px), var(--dy, 0px)) translateZ(var(--dz, 80px)) rotate(var(--rot, -28deg)) scale(.55); opacity: 0; }
+    12%  { opacity: 1; }
+    65%  { transform: translate(calc(var(--dx, 0px) * .18), calc(var(--dy, 0px) * .18)) translateZ(26px) rotate(0deg) scale(.97); }
+    /* poslední fáze je čistý klouzavý let PŘESNĚ do slotu (transform: none),
+       takže jakékoli posunutí startu je hned vidět a karta nedoskakuje */
+    100% { transform: none; opacity: 1; }
+  }
+  .card3d.dealing {
+    animation: dealFrom .55s cubic-bezier(.33, .66, .5, 1);
+  }
+  /* po dosednutí ať se karta neposouvá ani nenatáčí */
+  .card3d.dealing.settled { animation: none; transform: none; }
+  .card-inner {
+    position: relative;
+    width: 100%; height: 100%;
+    transform-style: preserve-3d;
+    transition: transform .55s ease;
+  }
+  .card3d.face-down .card-inner { transform: rotateY(180deg); }
+  .face {
+    position: absolute;
+    inset: 0;
+    backface-visibility: hidden;
+    border-radius: 7px;
+    box-shadow: 0 6px 14px rgba(0,0,0,.5);
+  }
+  .face.front {
+    background: linear-gradient(150deg, #ffffff, #e9e9e9);
+    color: #16161a;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 5px 6px;
+    font-weight: 700;
+    font-size: .95rem;
+    border: 1px solid #bbb;
+  }
+  .face.front.red { color: #c62828; }
+  .face.front .mid { text-align: center; font-size: 1.7rem; line-height: 1; }
+  .face.front .rot { transform: rotate(180deg); text-align: right; }
+  .face.backface {
+    transform: rotateY(180deg);
+    background:
+      repeating-linear-gradient(45deg, #8a1c1c, #8a1c1c 5px, #a52727 5px, #a52727 10px);
+    border: 4px solid #fff;
+  }
+
+  /* ---------- skóre jako „billboardy“ nad stolem ---------- */
+  .badge {
+    position: absolute;
+    padding: 3px 12px;
+    background: rgba(0,0,0,.72);
+    border: 1px solid #d4af37;
+    border-radius: 14px;
+    font-size: .85rem;
+    font-weight: 700;
+    white-space: nowrap;
+    transform-origin: bottom center;
+    transform: translateZ(46px) rotateX(-52deg);
+    box-shadow: 0 8px 16px rgba(0,0,0,.5);
+    pointer-events: none;
+  }
+  .badge.dealer-badge { left: calc(50% + 170px); top: 52px; }
+  .badge.player-badge { left: calc(50% + 170px); bottom: 72px; }
+
+  /* ---------- sázka: 3D fišky ---------- */
+  .bet-spot {
+    position: absolute;
+    left: 50%; bottom: 96px;
+    margin-left: -210px;
+    width: 120px; height: 120px;
+    border: 2px dashed rgba(255,255,255,.35);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform-style: preserve-3d;
+  }
+  .chips {
+    position: relative;
+    width: 64px; height: 64px;
+    transform-style: preserve-3d;
+  }
+  .chip {
+    position: absolute;
+    left: 0; top: 0;
+    width: 58px; height: 58px;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 45%, rgba(255,255,255,.25), transparent 60%),
+      repeating-conic-gradient(var(--c1) 0deg 20deg, var(--c2) 20deg 45deg);
+    border: 3px solid var(--c1);
+    box-shadow: 0 3px 5px rgba(0,0,0,.45);
+  }
+  .chip::after {
+    content: "";
+    position: absolute;
+    inset: 9px;
+    border-radius: 50%;
+    background: var(--c1);
+    border: 2px dashed rgba(255,255,255,.7);
+  }
+  .chip.d10  { --c1: #1e63b0; --c2: #cfd8e3; }
+  .chip.d25  { --c1: #b02525; --c2: #e8e2d2; }
+  .chip.d50  { --c1: #1c7a3c; --c2: #e8e2d2; }
+  .chip.d100 { --c1: #23252b; --c2: #d4af37; }
+  .bet-label {
+    position: absolute;
+    bottom: 208px;
+    left: 50%;
+    margin-left: -240px;
+    font-size: .78rem;
+    letter-spacing: 2px;
+    color: rgba(255,255,255,.5);
+    font-weight: 700;
+    transform: translateZ(30px) rotateX(-52deg);
+    transform-origin: bottom center;
+    user-select: none;
+  }
+
+  /* ---------- krupiérovy „bota“ (deck box) ---------- */
+  .deck-box {
+    position: absolute;
+    right: 46px; top: 150px;
+    width: 76px; height: 100px;
+    transform-style: preserve-3d;
+    overflow: visible;
+  }
+  .deck-box .deck-top {
+    position: absolute; inset: 0;
+    border-radius: 8px;
+    background:
+      repeating-linear-gradient(45deg, #8a1c1c, #8a1c1c 5px, #a52727 5px, #a52727 10px);
+    border: 4px solid #fff;
+    box-shadow: 0 4px 10px rgba(0,0,0,.5);
+    transform: translateZ(26px);
+  }
+  .deck-box .deck-side {
+    position: absolute;
+    left: 0; bottom: -26px;
+    width: 76px; height: 26px;
+    background: repeating-linear-gradient(0deg, #ddd 0 2px, #f5f5f5 2px 4px);
+    border: 1px solid #999;
+    transform-origin: top;
+    transform: rotateX(-90deg) translateY(0);
+    border-radius: 0 0 6px 6px;
+  }
+
+  /* ---------- HUD ---------- */
+  .hud {
+    width: 100%;
+    max-width: 1020px;
+    margin-top: -30px;
+    position: relative;
+    z-index: 5;
+  }
+  .info-bar {
+    display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 8px; font-size: .95rem;
+  }
+  .info-bar span { background: rgba(0,0,0,.5); border: 1px solid rgba(212,175,55,.5); border-radius: 10px; padding: 4px 14px; }
+  .status {
+    text-align: center;
+    font-size: 1.2rem;
+    font-weight: 700;
+    min-height: 1.9em;
+    text-shadow: 0 1px 4px rgba(0,0,0,.8);
+  }
+  .status.win  { color: #7CFC00; }
+  .status.lose { color: #ff6b6b; }
+  .status.push { color: #ffd966; }
+  .controls { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin: 8px 0; }
+  button {
+    font-size: 1rem; font-weight: 700;
+    padding: 10px 22px;
+    border: none; border-radius: 10px;
+    cursor: pointer;
+    box-shadow: 0 3px 8px rgba(0,0,0,.5);
+    transition: transform .1s;
+  }
+  button:hover:not(:disabled) { transform: translateY(-2px); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  #btnHit     { background: #2e7d32; color: #fff; }
+  #btnStand   { background: #c62828; color: #fff; }
+  #btnDouble  { background: #d4af37; color: #111; }
+  #btnRestart { background: #1565c0; color: #fff; }
+  #btnSameBet { background: #6a1b9a; color: #fff; border: 1px solid rgba(255,255,255,.25); }
+  .bet-btn { background: #37474f; color: #fff; border: 1px solid rgba(255,255,255,.25); }
+  .hidden { display: none !important; }
+
+  /* ---------- efekty a pomocné třídy ---------- */
+  .badge { transition: box-shadow .3s; }
+  .badge.glow-win  { border-color: #7cfc00; box-shadow: 0 0 20px rgba(124,252,0,.85); animation: pulseBadge 1s ease infinite alternate; }
+  .badge.glow-lose { border-color: #ff6b6b; box-shadow: 0 0 20px rgba(255,107,107,.85); animation: pulseBadge 1s ease infinite alternate; }
+  @keyframes pulseBadge {
+    from { transform: translateZ(46px) rotateX(-52deg) scale(1); }
+    to   { transform: translateZ(46px) rotateX(-52deg) scale(1.12); }
+  }
+  .flash-up   { animation: flashUp .9s ease; }
+  .flash-down { animation: flashDown .9s ease; }
+  @keyframes flashUp   { 0% { background: rgba(124,252,0,.4); border-color: #7cfc00; } }
+  @keyframes flashDown { 0% { background: rgba(255,90,90,.4);  border-color: #ff6b6b; } }
+  .cards.bust { animation: shake .45s ease; }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-7px); }
+    40% { transform: translateX(7px); }
+    60% { transform: translateX(-5px); }
+    80% { transform: translateX(5px); }
+  }
+  .help { text-align: center; font-size: .78rem; color: rgba(255,255,255,.45); margin-top: 6px; line-height: 2; }
+  kbd {
+    background: rgba(255,255,255,.14);
+    border: 1px solid rgba(255,255,255,.3);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    padding: 1px 7px;
+    font-family: inherit;
+    font-size: .75rem;
+  }
+  #btnMute {
+    background: rgba(0,0,0,.5);
+    border: 1px solid rgba(212,175,55,.5);
+    color: #fff;
+    padding: 3px 12px;
+    font-size: .85rem;
+    border-radius: 10px;
+    box-shadow: none;
+  }
+
+  /* ---------- mobilní doladění ---------- */
+  button { touch-action: manipulation; }
+  @media (max-width: 700px) {
+    h1 { font-size: 1.1rem; letter-spacing: 3px; }
+    .info-bar { gap: 6px; font-size: .85rem; }
+    .info-bar span { padding: 3px 10px; }
+    .status { font-size: 1rem; min-height: 2.4em; }
+    button { padding: 12px 18px; font-size: .95rem; }
+    .controls { gap: 8px; }
+    .help { font-size: .7rem; }
+  }
+  @media (pointer: coarse) {
+    button { padding: 13px 22px; min-height: 44px; }
+    .bet-btn { min-width: 64px; }
+  }
+  /* mobil na šířku: úsporný HUD, ať se stůl vejde */
+  @media (max-height: 560px) {
+    h1 { display: none; }
+    .help { display: none; }
+    .status { min-height: 1.5em; font-size: .95rem; }
+    .controls { margin: 4px 0; }
+    button { padding: 9px 16px; }
+    .hud { max-width: 760px; }
+  }
+</style>
+</head>
+<body>
+  <h1>♠ BLACKJACK 3D ♥</h1>
+
+  <div class="stage-wrap" id="stageWrap">
+    <div class="stage" id="stage">
+    <div class="scene">
+      <div class="table">
+        <div class="rim"></div>
+        <div class="felt">
+          <div class="arc"></div>
+          <div class="print">
+            <div class="big">BLACKJACK</div>
+            <div class="small">BLACKJACK PLATÍ 4 : 1</div>
+          </div>
+
+          <div class="zone dealer">
+            <div class="zone-label">KRUPIÉR</div>
+            <div class="cards" id="dealerCards"></div>
+          </div>
+          <div class="badge dealer-badge" id="dealerScore">–</div>
+
+          <div class="zone player">
+            <div class="zone-label">VAŠE KARTY</div>
+            <div class="cards" id="playerCards"></div>
+          </div>
+          <div class="badge player-badge" id="playerScore">–</div>
+
+          <div class="bet-spot"><div class="chips" id="chips"></div></div>
+          <div class="bet-label">SÁZKA</div>
+
+          <div class="deck-box">
+            <div class="deck-side"></div>
+            <div class="deck-top"></div>
+          </div>
+          <div class="version">v1.1</div>
+        </div>
+      </div>
+    </div>
+    </div>
+  </div>
+
+  <div class="hud" id="hud">
+    <div class="info-bar">
+      <span id="bankInfo">Kredity: <b id="bank">100</b></span>
+      <span>Sázka: <b id="bet">0</b></span>
+      <span id="stats">Výhry: 0 · Prohry: 0 · Remízy: 0</span>
+      <button id="btnMute" title="Zapnout/vypnout zvuk">🔊 Zvuk</button>
+    </div>
+
+    <div class="status" id="status"></div>
+
+    <div class="controls" id="betControls">
+      <span style="align-self:center">Zvolte sázku:</span>
+      <button class="bet-btn" data-bet="10">10</button>
+      <button class="bet-btn" data-bet="25">25</button>
+      <button class="bet-btn" data-bet="50">50</button>
+      <button class="bet-btn" data-bet="100">100</button>
+      <button class="bet-btn" id="btnHalf" title="Sázka polovina kredít (H)">1/2</button>
+      <button class="bet-btn" id="btnAllIn" title="Vsázet vše (A)">All in</button>
+      <button id="btnSameBet" class="hidden" title="Zopakovat stejnou sázku"></button>
+    </div>
+
+    <div class="controls hidden" id="playControls">
+      <button id="btnHit" title="Kartu (H)">Kartu</button>
+      <button id="btnStand" title="Zůstat (S)">Zůstat</button>
+      <button id="btnDouble" title="Dvojnásobit (D)">Dvojnásobit</button>
+    </div>
+
+    <div class="controls hidden" id="endControls">
+      <button id="btnRestart" title="Restartovat hru (R)">Restartovat hru</button>
+    </div>
+
+    <div class="help">
+      Klávesy: <kbd>1</kbd>–<kbd>4</kbd> sázka &nbsp;·&nbsp; <kbd>H</kbd> polovina / kartu &nbsp;·&nbsp; <kbd>A</kbd> all in &nbsp;·&nbsp; <kbd>S</kbd> zůstat &nbsp;·&nbsp; <kbd>D</kbd> dvojnásobit &nbsp;·&nbsp; <kbd>R</kbd> restart
+    </div>
+  </div>
+
+<script>
+"use strict";
+
+const SUITS = ["♠", "♥", "♦", "♣"];
+const RANKS = ["A","2","3","4","5","6","7","8","9","10","J","Q","K"];
+const START_BANK = 100;
+const DENOMS = [100, 50, 25, 10];
+
+let shoe = [];
+let player = [];
+let dealer = [];
+let bank = START_BANK;
+let bet = 0;
+let gameOver = false;
+let holeDown = true;    // true = druhá karta krupiéra je skrytá
+let dealing = false;    // právě probíhá rozdávání
+let wins = 0, losses = 0, pushes = 0;
+let muted = false;
+let lastBank = START_BANK;
+
+const $ = id => document.getElementById(id);
+
+/* ============ zvuk (Web Audio, bez externích souborů) ============ */
+
+let audioCtx = null;
+try { muted = localStorage.getItem("bj3d-muted") === "1"; } catch (err) {}
+
+function ac() {
+  if (typeof window === "undefined") return null;
+  if (!audioCtx) {
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+    catch (err) { return null; }
+  }
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+
+function tone(freq, dur, type, gain, delay) {
+  const c = ac();
+  if (!c || muted) return;
+  const t = c.currentTime + (delay || 0);
+  const o = c.createOscillator();
+  const g = c.createGain();
+  o.type = type || "sine";
+  o.frequency.value = freq;
+  g.gain.setValueAtTime(gain || 0.07, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g);
+  g.connect(c.destination);
+  o.start(t);
+  o.stop(t + dur + 0.05);
+}
+
+function sfxDeal() { tone(900, 0.07, "triangle", 0.045); }
+function sfxChip() { tone(1500, 0.05, "square", 0.035); tone(2100, 0.05, "square", 0.03, 0.05); }
+function sfxWin()  { [523, 659, 784].forEach((f, i) => tone(f, 0.18, "triangle", 0.06, i * 0.11)); }
+function sfxLose() { tone(230, 0.22, "sawtooth", 0.04); tone(160, 0.30, "sawtooth", 0.04, 0.14); }
+function sfxPush() { tone(440, 0.20, "sine", 0.05); }
+
+/* ============ balíček ============ */
+
+function buildShoe() {
+  shoe = [];
+  for (let d = 0; d < 4; d++) {
+    for (const s of SUITS) for (const r of RANKS) shoe.push({ rank: r, suit: s });
+  }
+  for (let i = shoe.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shoe[i], shoe[j]] = [shoe[j], shoe[i]];
+  }
+}
+
+function draw() {
+  if (shoe.length < 60) buildShoe();
+  return shoe.pop();
+}
+
+function cardValue(card) {
+  if (card.rank === "A") return 11;
+  if (["J","Q","K"].includes(card.rank)) return 10;
+  return parseInt(card.rank, 10);
+}
+
+function handValue(hand) {
+  let total = 0, aces = 0;
+  for (const c of hand) {
+    total += cardValue(c);
+    if (c.rank === "A") aces++;
+  }
+  while (total > 21 && aces > 0) { total -= 10; aces--; }
+  return total;
+}
+
+function isBlackjack(hand) {
+  return hand.length === 2 && handValue(hand) === 21;
+}
+
+/* ============ vykreslování karet ============ */
+
+function makeCardEl(card, faceDown) {
+  const red = card.suit === "♥" || card.suit === "♦";
+  const el = document.createElement("div");
+  el.className = "card3d" + (faceDown ? " face-down" : "");
+  el.innerHTML =
+    `<div class="card-inner">
+       <div class="face front${red ? " red" : ""}">
+         <div>${card.rank}${card.suit}</div>
+         <div class="mid">${card.suit}</div>
+         <div class="rot">${card.rank}${card.suit}</div>
+       </div>
+       <div class="face backface"></div>
+     </div>`;
+  return el;
+}
+
+function clearTable() {
+  $("dealerCards").innerHTML = "";
+  $("playerCards").innerHTML = "";
+}
+
+function updateScores() {
+  $("dealerScore").textContent = !dealer.length ? "–"
+    : String(holeDown ? cardValue(dealer[0]) : handValue(dealer));
+  $("playerScore").textContent = !player.length ? "–" : String(handValue(player));
+}
+
+function revealHole() {
+  holeDown = false;
+  const hole = $("dealerCards").children[1];
+  if (hole) {
+    // 1) zvednout kartu nad stůl, 2) otočit ji na líc, 3) po dokončení otočení pustit dolů
+    hole.classList.add("lift");
+    setTimeout(() => {
+      hole.classList.remove("face-down");
+      // "lift" zůstává, ať karta drží nad stolem; klesne až po dokončení flipu
+      setTimeout(() => hole.classList.remove("lift"), 600);
+    }, 280);
+  }
+  updateScores();
+}
+
+/* ============ fišky ============ */
+
+function renderChips(amount) {
+  const box = $("chips");
+  box.innerHTML = "";
+  let rem = amount, z = 0;
+  for (const d of DENOMS) {
+    const n = Math.floor(rem / d);
+    rem -= n * d;
+    for (let i = 0; i < n && i < 10; i++) {
+      const chip = document.createElement("div");
+      chip.className = "chip d" + d;
+      chip.style.transform = `translateZ(${(z * 4 + 1).toFixed(0)}px)`;
+      box.appendChild(chip);
+      z++;
+    }
+  }
+}
+
+/* ============ stav hry ============ */
+
+function render() {
+  $("bank").textContent = bank;
+  $("bet").textContent = bet;
+  // rozsvítit kredity jen při vyhodnocení kola (zeleně = výhra, červeně = prohra)
+  if (bank !== lastBank) {
+    const diff = bank - lastBank;
+    lastBank = bank;
+    if (!dealing) {
+      const info = $("bankInfo");
+      info.classList.remove("flash-up", "flash-down");
+      void info.offsetWidth;   // restart CSS animace
+      info.classList.add(diff > 0 ? "flash-up" : "flash-down");
+    }
+  }
+  updateScores();
+}
+
+function updateStats() {
+  $("stats").textContent = `Výhry: ${wins} · Prohry: ${losses} · Remízy: ${pushes}`;
+}
+
+function setStatus(text, cls) {
+  const s = $("status");
+  s.textContent = text;
+  s.className = "status" + (cls ? " " + cls : "");
+}
+
+function showControls(which) {
+  $("betControls").classList.toggle("hidden", which !== "bet");
+  $("playControls").classList.toggle("hidden", which !== "play");
+  $("endControls").classList.toggle("hidden", which !== "end");
+}
+
+function updateBetButtons() {
+  document.querySelectorAll(".bet-btn[data-bet]").forEach(b => {
+    b.disabled = parseInt(b.dataset.bet, 10) > bank;
+  });
+  // dynamické sázky: polovina a all in
+  $("btnHalf").disabled = bank < 20;   // 1/2 musí dát aspoň 10
+  $("btnAllIn").disabled = bank < 10;
+}
+
+function startHand(amount) {
+  bet = amount;
+  bank -= bet;
+  player = [draw(), draw()];
+  dealer = [draw(), draw()];
+  dealing = true;
+  holeDown = true;
+  // vyhasnit zvýraznění skóre z minula, než začne nové kolo
+  $("playerScore").classList.remove("glow-win", "glow-lose");
+  $("dealerScore").classList.remove("glow-win", "glow-lose");
+  setStatus("");
+  clearTable();
+  renderChips(bet);
+  sfxChip();
+  render();
+  showControls("play");
+  $("btnHit").disabled = $("btnStand").disabled = $("btnDouble").disabled = true;
+
+  // rozdejme karty postupně, jako u skutečního stolu
+  const seq = [
+    ["playerCards", player[0], false],
+    ["dealerCards", dealer[0], false],
+    ["playerCards", player[1], false],
+    ["dealerCards", dealer[1], true],   // skrytá karta
+  ];
+  seq.forEach((s, i) => setTimeout(() => {
+    dealTo(s[0], s[1], s[2]);
+    sfxDeal();
+    render();
+    if (i === seq.length - 1) afterDeal();
+  }, 220 * i));
+}
+
+function afterDeal() {
+  dealing = false;
+  const pBJ = isBlackjack(player), dBJ = isBlackjack(dealer);
+  if (pBJ || dBJ) {
+    // blackjack po rozání – hru vyhodnotíme bez zásahu hráče
+    $("btnHit").disabled = $("btnStand").disabled = $("btnDouble").disabled = true;
+    revealHole();
+    setTimeout(finish, 1300);
+  } else {
+    $("btnHit").disabled = false;
+    $("btnStand").disabled = false;
+    $("btnDouble").disabled = bank < bet;
+  }
+}
+
+/* karta „vyletí“ z boty: dopočítáme vektor od boty ke slotu a animujeme odlet */
+function dealTo(zoneId, card, faceDown) {
+  const el = makeCardEl(card, faceDown);
+  const zone = $(zoneId);
+  // slot MĚŘÍME PŘED vložením karty – po vložení by zóna dorostla a
+  // AfterEach kart by se posouvala, vektor i cíl by zkřivolý
+  let slot = null;
+  try { slot = zone.getBoundingClientRect(); } catch (e) { /* bez geometrie */ }
+  zone.appendChild(el);
+  const deck = document.querySelector(".deck-top");
+  if (deck && slot) {
+    try {
+      const d = deck.getBoundingClientRect();
+      // start slightly LOWER and slightly more to the LEFT than the deck centre
+      const sx = d.left + d.width / 2 - 120, sy = d.top + d.height / 2 + 52;
+      const cx = slot.left + slot.width / 2, cy = slot.top + slot.height / 2;
+      const dx = sx - cx, dy = sy - cy;
+      el.style.setProperty("--dx", Math.round(dx) + "px");
+      el.style.setProperty("--dy", Math.round(dy) + "px");
+      el.style.setProperty("--dz", Math.round(Math.max(30, Math.abs(dy) * 0.3)) + "px");
+      el.style.setProperty("--rot", (cx < sx ? -32 : 32) + "deg");
+    } catch (e) { /* bez geometrie ať karta jen dosype */ }
+  }
+  el.classList.add("dealing");
+  // po doletu kartu „připsat“ přesně do slotu – už bez rotání
+  el.addEventListener("animationend", () => {
+    el.classList.add("settled");
+  }, { once: true });
+  return el;
+}
+
+function hit() {
+  if (dealing || $("btnHit").disabled) return;
+  const card = draw();
+  player.push(card);
+  dealTo("playerCards", card, false);
+  $("btnDouble").disabled = true;
+  updateScores();
+  const v = handValue(player);
+  if (v > 21) {
+    // Hráč přetažil – krupiér už hraje nebude
+    $("btnHit").disabled = $("btnStand").disabled = $("btnDouble").disabled = true;
+    revealHole();
+    finish();
+  } else if (v === 21) {
+    stand();
+  }
+}
+
+function stand() {
+  if (dealing || $("btnStand").disabled) return;
+  $("btnHit").disabled = $("btnStand").disabled = $("btnDouble").disabled = true;
+  revealHole();
+  setTimeout(dealerPlay, 1250);  // počká, až karta dosedne na stůl, než sáhne po další
+}
+
+function dealerPlay() {
+  if (handValue(player) > 21) { finish(); return; }
+  if (handValue(dealer) < 17) {
+    const card = draw();
+    dealer.push(card);
+    dealTo("dealerCards", card, false);
+    updateScores();
+    setTimeout(dealerPlay, 760);
+  } else {
+    finish();
+  }
+}
+
+function finish() {
+  render();
+  const pv = handValue(player), dv = handValue(dealer);
+  const pBJ = isBlackjack(player), dBJ = isBlackjack(dealer);
+  let text, cls;
+
+  if (pv > 21) {
+    $("playerCards").classList.add("bust");   // zatřesení karet hráče
+    text = "Přetaženo! Krupiér vyhrává.";
+    cls = "lose";
+  } else if (pBJ && !dBJ) {
+    const win = bet * 4;   // blackjack platí 4 : 1
+    bank += win;
+    text = `BLACKJACK! Vyhráváte ${win}. 🎉`;
+    cls = "win";
+  } else if (dBJ && !pBJ) {
+    text = "Krupiér má blackjack. Prohrajete.";
+    cls = "lose";
+  } else if (pBJ && dBJ) {
+    bank += bet;
+    text = "Oba mají blackjack. Remíza!";
+    cls = "push";
+  } else if (dv > 21) {
+    bank += bet * 2;
+    text = `Krupiér přetáhl! Vyhráváte ${bet * 2}.`;
+    cls = "win";
+  } else if (pv > dv) {
+    bank += bet * 2;
+    text = `Vyhráváte ${bet * 2}! (${pv} : ${dv})`;
+    cls = "win";
+  } else if (pv < dv) {
+    text = `Krupiér vyhrává ${dv} bodů. Prohrajete.`;
+    cls = "lose";
+  } else {
+    bank += bet;
+    text = `Remíza! (${pv} : ${dv})`;
+    cls = "push";
+  }
+
+  setStatus(text, cls);
+  render();
+
+  // statistika, zvuk a zvýraznění vyhrávající strany
+  $("playerScore").classList.remove("glow-win", "glow-lose");
+  $("dealerScore").classList.remove("glow-win", "glow-lose");
+  if (cls === "win")       { wins++;   sfxWin();  $("playerScore").classList.add("glow-win"); }
+  else if (cls === "lose") { losses++; sfxLose(); $("dealerScore").classList.add("glow-lose"); }
+  else                     { pushes++; sfxPush(); }
+  updateStats();
+
+  if (bank < 10) {
+    // hráč nemůže vsadit – konec hry, zbývá jen restart
+    gameOver = true;
+    setStatus("Hra skončila – nemáte žádné kredity. Klikněte na Restart!", "lose");
+    showControls("end");
+  } else {
+    // hráč si zvolí novou sázku; nabízí se i rychlé opakování stejné sázky
+    updateBetButtons();
+    const same = $("btnSameBet");
+    if (bank >= bet) {
+      same.textContent = `Stejná sázka (${bet})`;
+      same.classList.remove("hidden");
+    } else {
+      same.classList.add("hidden");
+    }
+    showControls("bet");
+  }
+}
+
+function newHand() {
+  $("btnSameBet").classList.add("hidden");
+  showControls("bet");
+  setStatus("");
+  player = []; dealer = []; bet = 0;
+  dealing = false;
+  holeDown = true;
+  clearTable();
+  $("playerCards").classList.remove("bust");
+  $("playerScore").classList.remove("glow-win", "glow-lose");
+  $("dealerScore").classList.remove("glow-win", "glow-lose");
+  renderChips(0);
+  render();
+  updateBetButtons();
+}
+
+function restart() {
+  bank = START_BANK;
+  gameOver = false;
+  wins = 0; losses = 0; pushes = 0;
+  updateStats();
+  buildShoe();
+  newHand();
+}
+
+/* ============ události ============ */
+
+document.querySelectorAll(".bet-btn[data-bet]").forEach(b =>
+  b.addEventListener("click", () => startHand(parseInt(b.dataset.bet, 10)))
+);
+$("btnHalf").addEventListener("click", () => {
+  if ($("btnHalf").disabled || bank < 20) return;   // pod 20 je polovina menší než minimum
+  startHand(Math.floor(bank / 2));
+});
+$("btnAllIn").addEventListener("click", () => {
+  if ($("btnAllIn").disabled) return;
+  startHand(bank);
+});
+$("btnHit").addEventListener("click", hit);
+$("btnStand").addEventListener("click", stand);
+$("btnDouble").addEventListener("click", () => {
+  if (dealing || $("btnDouble").disabled || bank < bet) return;
+  bank -= bet; bet *= 2;
+  sfxChip();
+  const card = draw();
+  player.push(card);
+  dealTo("playerCards", card, false);
+  renderChips(bet);
+  render();
+  if (handValue(player) > 21) {
+    revealHole();
+    finish();
+  } else stand();
+});
+$("btnRestart").addEventListener("click", restart);
+$("btnSameBet").addEventListener("click", () => { if (bank >= bet) startHand(bet); });
+
+/* ============ klávesové zkratky ============ */
+
+document.addEventListener("keydown", e => {
+  if (!e.key || e.repeat) return;
+  const k = e.key.toLowerCase();
+  // Když má fokus tlačítko, necháme Enter/Space prohlížeči
+  const onButton = e.target && e.target.tagName === "BUTTON";
+  if (onButton && (k === "enter" || k === " ")) return;
+
+  if (!$("betControls").classList.contains("hidden")) {
+    const idx = ["1", "2", "3", "4"].indexOf(k);
+    if (idx >= 0) {
+      const btns = document.querySelectorAll(".bet-btn[data-bet]");
+      if (btns[idx] && !btns[idx].disabled) btns[idx].click();
+    } else if (k === "h" && !$("btnHalf").disabled) {
+      $("btnHalf").click();
+    } else if (k === "a" && !$("btnAllIn").disabled) {
+      $("btnAllIn").click();
+    }
+    return;
+  }
+  if (!$("playControls").classList.contains("hidden")) {
+    if (k === "h") hit();
+    else if (k === "s") stand();
+    else if (k === "d" && !$("btnDouble").disabled) $("btnDouble").click();
+    return;
+  }
+  if (!$("endControls").classList.contains("hidden")) {
+    if (k === "r") restart();
+  }
+});
+
+/* ============ zvuk – přepínač ============ */
+
+function updateMuteBtn() {
+  $("btnMute").textContent = muted ? "🔇 Zvuk" : "🔊 Zvuk";
+}
+$("btnMute").addEventListener("click", () => {
+  muted = !muted;
+  updateMuteBtn();
+  try { localStorage.setItem("bj3d-muted", muted ? "1" : "0"); } catch (err) {}
+});
+updateMuteBtn();
+
+/* ============ responzivní měřítko scény ============ */
+
+const stageEl = $("stage");
+const hudEl = $("hud");
+
+function fitStage() {
+  const pad = 12;
+  const availW = Math.min(document.documentElement.clientWidth - pad, 1020);
+  let s = Math.min(1, availW / 980);
+  // na nízkých obrazovkách (mobil na šířku) odečti místo pro HUD
+  if (window.innerHeight < 560) {
+    s = Math.min(s, Math.max(0.3, (window.innerHeight - 150) / 620));
+  }
+  s = Math.max(0.3, s);
+  stageEl.style.transform = "scale(" + s + ")";
+  stageEl.style.height = Math.round(620 * s) + "px";
+  hudEl.style.marginTop = Math.round(-30 * s) + "px";
+}
+
+window.addEventListener("resize", fitStage);
+window.addEventListener("orientationchange", () => setTimeout(fitStage, 100));
+fitStage();
+
+restart();
+</script>
+</body>
+</html>
